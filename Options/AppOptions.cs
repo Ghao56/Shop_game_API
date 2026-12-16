@@ -16,6 +16,7 @@ public sealed class GameOptions
 
     public int StartingGold { get; set; }
     public int MaxBuyQuantity { get; set; }
+    public int SellRefundPercent { get; set; }
     public int MinPrice { get; set; }
     public int MaxPrice { get; set; }
     public int MinPasswordLength { get; set; }
