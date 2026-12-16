@@ -18,7 +18,7 @@ Web API cửa hàng vật phẩm game (GAM106 - Buổi 1) viết bằng ASP.NET 
    ```
 
    Ứng dụng tự chạy migration, lắng nghe tại `http://localhost:5080`.
-   Dữ liệu mẫu (tài khoản, vật phẩm, kho đồ) **chỉ được tạo khi database còn trống** (bảng `Players` và `Items` chưa có dòng nào). Database đã có dữ liệu thì bước tạo mẫu được bỏ qua.
+   Dữ liệu mẫu (tài khoản, vật phẩm, kho đồ) **chỉ được tạo khi database còn trống** (bảng `Player` và `Item` chưa có dòng nào). Database đã có dữ liệu thì bước tạo mẫu được bỏ qua.
 4. Mở Swagger: `http://localhost:5080/swagger`.
 
 ## Thử API trên Swagger
