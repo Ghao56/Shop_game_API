@@ -172,7 +172,17 @@ public class ShopController : ControllerBase
             throw new ApiException(404, "Không tìm thấy vật phẩm.");
         }
 
-        var totalRefund = item.Price / 2 * quantity;
+        var ownedQuantity = await _db.Inventories
+            .Where(i => i.PlayerId == playerId && i.ItemId == itemId)
+            .Select(i => (int?)i.Quantity)
+            .FirstOrDefaultAsync() ?? 0;
+
+        if (quantity > ownedQuantity)
+        {
+            throw new ApiException(400, "Bạn không có đủ vật phẩm trong kho để bán lại.");
+        }
+
+        var totalRefund = item.Price * _game.SellRefundPercent / 100 * quantity;
 
         await _db.Players
             .Where(p => p.PlayerId == playerId)
