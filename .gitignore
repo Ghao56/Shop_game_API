@@ -5,6 +5,3 @@ obj/
 *.suo
 *.log
 appsettings.*.local.json
-
-Shop_game_API/
-
