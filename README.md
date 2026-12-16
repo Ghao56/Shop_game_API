@@ -17,8 +17,16 @@ Web API cửa hàng vật phẩm game (GAM106 - Buổi 1) viết bằng ASP.NET 
    dotnet run
    ```
 
-   Ứng dụng tự chạy migration và tạo dữ liệu mẫu, lắng nghe tại `http://localhost:5080`.
+   Ứng dụng tự chạy migration, lắng nghe tại `http://localhost:5080`.
+   Dữ liệu mẫu (tài khoản, vật phẩm, kho đồ) **chỉ được tạo khi database còn trống** (bảng `Players` và `Items` chưa có dòng nào). Database đã có dữ liệu thì bước tạo mẫu được bỏ qua.
 4. Mở Swagger: `http://localhost:5080/swagger`.
+
+## Thử API trên Swagger
+
+1. Gọi `POST /api/auth/login` với body `{"username": "player1", "password": "Abc@123"}`.
+2. JWT được ghi vào cookie `access_token`, và Swagger UI tự gửi cookie đó ở các request sau. Không cần bấm nút **Authorize**.
+3. Gọi các endpoint cần đăng nhập (ví dụ `GET /api/shop/inventory`) trong cùng một tab trình duyệt.
+4. Đổi tài khoản thì gọi `/api/auth/logout` rồi login lại.
 
 ## Tài khoản mẫu
 
@@ -65,6 +73,7 @@ Web API cửa hàng vật phẩm game (GAM106 - Buổi 1) viết bằng ASP.NET 
 | `Jwt:ExpireHours` | Thời hạn token (giờ) |
 | `Game:StartingGold` | Gold khởi đầu của người chơi |
 | `Game:MaxBuyQuantity` | Số lượng mua tối đa mỗi lần |
+| `Game:SellRefundPercent` | Phần trăm giá bán hoàn lại khi bán vật phẩm (%) |
 | `Game:MinPrice`, `Game:MaxPrice` | Khoảng giá vật phẩm |
 | `Game:MinPasswordLength` | Độ dài mật khẩu tối thiểu |
 | `Game:SeedPassword` | Mật khẩu các tài khoản mẫu |
