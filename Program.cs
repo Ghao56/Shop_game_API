@@ -30,6 +30,8 @@ builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.Encoder = ApiJson.Options.Encoder;
 }).ConfigureApiBehaviorOptions(options =>
 {
+    options.SuppressMapClientErrors = true;
+
     options.InvalidModelStateResponseFactory = context =>
     {
         var errors = context.ModelState.Values
