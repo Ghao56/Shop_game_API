@@ -1,10 +1,12 @@
 using GameShopApi.Data;
 using GameShopApi.Dtos;
 using GameShopApi.Models;
+using GameShopApi.Options;
 using GameShopApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace GameShopApi.Controllers;
 
@@ -13,11 +15,15 @@ namespace GameShopApi.Controllers;
 [Authorize(Roles = "Admin")]
 public class AdminController : ControllerBase
 {
-    private readonly AppDbContext _db;
+    private const int ItemNameMaxLength = 50;
 
-    public AdminController(AppDbContext db)
+    private readonly AppDbContext _db;
+    private readonly GameOptions _game;
+
+    public AdminController(AppDbContext db, IOptions<GameOptions> gameOptions)
     {
         _db = db;
+        _game = gameOptions.Value;
     }
 
     [HttpGet("items")]
@@ -43,9 +49,9 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> CreateItem([FromBody] CreateItemRequest req)
     {
         var itemName = req.ItemName?.Trim() ?? string.Empty;
-        if (itemName.Length == 0 || itemName.Length > 50)
+        if (itemName.Length == 0 || itemName.Length > ItemNameMaxLength)
         {
-            throw new ApiException(400, "Tên vật phẩm là bắt buộc và tối đa 50 ký tự.");
+            throw new ApiException(400, $"Tên vật phẩm là bắt buộc và tối đa {ItemNameMaxLength} ký tự.");
         }
 
         var type = ItemTypes.Normalize(req.Type);
@@ -54,9 +60,9 @@ public class AdminController : ControllerBase
             throw new ApiException(400, "Loại vật phẩm phải là Weapon, Armor hoặc Potion.");
         }
 
-        if (req.Price == null || req.Price < 1 || req.Price > 100000)
+        if (req.Price == null || req.Price < _game.MinPrice || req.Price > _game.MaxPrice)
         {
-            throw new ApiException(400, "Giá vật phẩm phải từ 1 đến 100000.");
+            throw new ApiException(400, $"Giá vật phẩm phải từ {_game.MinPrice} đến {_game.MaxPrice}.");
         }
 
         if (req.Stock == null || req.Stock < 0)
@@ -95,9 +101,9 @@ public class AdminController : ControllerBase
     [HttpPut("items/{id:int}")]
     public async Task<IActionResult> UpdateItem(int id, [FromBody] UpdateItemRequest req)
     {
-        if (req.Price == null || req.Price < 1 || req.Price > 100000)
+        if (req.Price == null || req.Price < _game.MinPrice || req.Price > _game.MaxPrice)
         {
-            throw new ApiException(400, "Giá vật phẩm phải từ 1 đến 100000.");
+            throw new ApiException(400, $"Giá vật phẩm phải từ {_game.MinPrice} đến {_game.MaxPrice}.");
         }
 
         if (req.Stock == null || req.Stock < 0)

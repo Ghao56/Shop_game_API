@@ -1,10 +1,12 @@
-using System.Security.Claims;
 using GameShopApi.Data;
 using GameShopApi.Dtos;
+using GameShopApi.Extensions;
+using GameShopApi.Options;
 using GameShopApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace GameShopApi.Controllers;
 
@@ -14,16 +16,18 @@ namespace GameShopApi.Controllers;
 public class AccountController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly GameOptions _game;
 
-    public AccountController(AppDbContext db)
+    public AccountController(AppDbContext db, IOptions<GameOptions> gameOptions)
     {
         _db = db;
+        _game = gameOptions.Value;
     }
 
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
         var player = await _db.Players.AsNoTracking().FirstOrDefaultAsync(p => p.PlayerId == playerId);
         if (player == null)
         {
@@ -42,7 +46,7 @@ public class AccountController : ControllerBase
     {
         var currentPassword = req.CurrentPassword ?? string.Empty;
         var newPassword = req.NewPassword ?? string.Empty;
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
 
         if (currentPassword.Length == 0 || newPassword.Length == 0)
         {
@@ -60,9 +64,9 @@ public class AccountController : ControllerBase
             throw new ApiException(400, "Mật khẩu hiện tại không đúng.");
         }
 
-        if (newPassword.Length < 6)
+        if (newPassword.Length < _game.MinPasswordLength)
         {
-            throw new ApiException(400, "Mật khẩu mới phải có ít nhất 6 ký tự.");
+            throw new ApiException(400, $"Mật khẩu mới phải có ít nhất {_game.MinPasswordLength} ký tự.");
         }
 
         if (newPassword == currentPassword)
@@ -73,21 +77,8 @@ public class AccountController : ControllerBase
         player.PasswordHash = PasswordHelper.Hash(newPassword);
         player.TokenVersion++;
         await _db.SaveChangesAsync();
-
-        Response.Cookies.Delete("access_token", new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Strict,
-            Path = "/"
-        });
+        AuthCookie.Delete(Response, Request);
 
         return Ok(new { message = "Đổi mật khẩu thành công. Vui lòng đăng nhập lại." });
-    }
-
-    private int GetPlayerId()
-    {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return int.TryParse(value, out var id) ? id : throw new ApiException(401, "Phiên đăng nhập không hợp lệ.");
     }
 }

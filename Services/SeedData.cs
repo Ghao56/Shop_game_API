@@ -1,14 +1,13 @@
 using GameShopApi.Data;
 using GameShopApi.Models;
+using GameShopApi.Options;
 using Microsoft.EntityFrameworkCore;
 
 namespace GameShopApi.Services;
 
 public static class SeedData
 {
-    public const string DefaultPassword = "Abc@123";
-
-    public static async Task InitializeAsync(AppDbContext db)
+    public static async Task InitializeAsync(AppDbContext db, GameOptions options)
     {
         if (await db.Players.AnyAsync() || await db.Items.AnyAsync())
         {
@@ -21,7 +20,7 @@ public static class SeedData
         {
             Username = "admin",
             DisplayName = "Quản trị viên",
-            PasswordHash = PasswordHelper.Hash(DefaultPassword),
+            PasswordHash = PasswordHelper.Hash(options.SeedPassword),
             Gold = 0,
             Role = "Admin",
             IsLocked = false,
@@ -30,11 +29,11 @@ public static class SeedData
 
         var players = new[]
         {
-            NewPlayer("player1", "Nguyễn Văn An"),
-            NewPlayer("player2", "Trần Thị Bình"),
-            NewPlayer("player3", "Lê Văn Cường"),
-            NewPlayer("player4", "Phạm Thị Dung"),
-            NewPlayer("player5", "Hoàng Văn Em")
+            NewPlayer("player1", "Nguyễn Văn An", options),
+            NewPlayer("player2", "Trần Thị Bình", options),
+            NewPlayer("player3", "Lê Văn Cường", options),
+            NewPlayer("player4", "Phạm Thị Dung", options),
+            NewPlayer("player5", "Hoàng Văn Em", options)
         };
 
         var items = new[]
@@ -75,12 +74,12 @@ public static class SeedData
         await db.SaveChangesAsync();
     }
 
-    private static Player NewPlayer(string username, string displayName) => new()
+    private static Player NewPlayer(string username, string displayName, GameOptions options) => new()
     {
         Username = username,
         DisplayName = displayName,
-        PasswordHash = PasswordHelper.Hash(DefaultPassword),
-        Gold = 1000,
+        PasswordHash = PasswordHelper.Hash(options.SeedPassword),
+        Gold = options.StartingGold,
         Role = "Player",
         IsLocked = false,
         TokenVersion = 0

@@ -4,11 +4,14 @@ using System.Text;
 using System.Text.RegularExpressions;
 using GameShopApi.Data;
 using GameShopApi.Dtos;
+using GameShopApi.Extensions;
 using GameShopApi.Models;
+using GameShopApi.Options;
 using GameShopApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace GameShopApi.Controllers;
@@ -17,14 +20,19 @@ namespace GameShopApi.Controllers;
 [Route("api/auth")]
 public class AuthController : ControllerBase
 {
-    private const string CookieName = "access_token";
-    private readonly AppDbContext _db;
-    private readonly IConfiguration _config;
+    private const int UsernameMinLength = 4;
+    private const int UsernameMaxLength = 20;
+    private const int DisplayNameMaxLength = 50;
 
-    public AuthController(AppDbContext db, IConfiguration config)
+    private readonly AppDbContext _db;
+    private readonly JwtOptions _jwt;
+    private readonly GameOptions _game;
+
+    public AuthController(AppDbContext db, IOptions<JwtOptions> jwtOptions, IOptions<GameOptions> gameOptions)
     {
         _db = db;
-        _config = config;
+        _jwt = jwtOptions.Value;
+        _game = gameOptions.Value;
     }
 
     [AllowAnonymous]
@@ -35,19 +43,19 @@ public class AuthController : ControllerBase
         var displayName = req.DisplayName?.Trim() ?? string.Empty;
         var password = req.Password ?? string.Empty;
 
-        if (!Regex.IsMatch(username, "^[A-Za-z0-9]{4,20}$"))
+        if (!Regex.IsMatch(username, $"^[A-Za-z0-9]{{{UsernameMinLength},{UsernameMaxLength}}}$"))
         {
-            throw new ApiException(400, "Username phải từ 4 đến 20 ký tự, chỉ gồm chữ cái không dấu và chữ số.");
+            throw new ApiException(400, $"Username phải từ {UsernameMinLength} đến {UsernameMaxLength} ký tự, chỉ gồm chữ cái không dấu và chữ số.");
         }
 
-        if (password.Length < 6)
+        if (password.Length < _game.MinPasswordLength)
         {
-            throw new ApiException(400, "Mật khẩu phải có ít nhất 6 ký tự.");
+            throw new ApiException(400, $"Mật khẩu phải có ít nhất {_game.MinPasswordLength} ký tự.");
         }
 
-        if (displayName.Length == 0 || displayName.Length > 50)
+        if (displayName.Length == 0 || displayName.Length > DisplayNameMaxLength)
         {
-            throw new ApiException(400, "Tên hiển thị là bắt buộc và tối đa 50 ký tự.");
+            throw new ApiException(400, $"Tên hiển thị là bắt buộc và tối đa {DisplayNameMaxLength} ký tự.");
         }
 
         if (await _db.Players.AnyAsync(p => p.Username == username))
@@ -60,7 +68,7 @@ public class AuthController : ControllerBase
             Username = username,
             DisplayName = displayName,
             PasswordHash = PasswordHelper.Hash(password),
-            Gold = 1000,
+            Gold = _game.StartingGold,
             Role = "Player",
             IsLocked = false,
             TokenVersion = 0
@@ -103,7 +111,7 @@ public class AuthController : ControllerBase
         }
 
         var token = CreateToken(player);
-        SetAuthCookie(token);
+        AuthCookie.Set(Response, Request, token, DateTimeOffset.UtcNow.AddHours(_jwt.ExpireHours));
 
         return Ok(new AuthResponse(player.Username, player.DisplayName, player.Role, player.Gold));
     }
@@ -112,7 +120,7 @@ public class AuthController : ControllerBase
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
         var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
         if (player == null)
         {
@@ -121,21 +129,14 @@ public class AuthController : ControllerBase
 
         player.TokenVersion++;
         await _db.SaveChangesAsync();
-        DeleteAuthCookie();
+        AuthCookie.Delete(Response, Request);
 
         return Ok(new { message = "Đăng xuất thành công." });
     }
 
-    private int GetPlayerId()
-    {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return int.TryParse(value, out var id) ? id : throw new ApiException(401, "Phiên đăng nhập không hợp lệ.");
-    }
-
     private string CreateToken(Player player)
     {
-        var key = _config["Jwt:Key"] ?? throw new InvalidOperationException("Thiếu cấu hình Jwt:Key.");
-        var creds = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
+        var creds = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.Key)), SecurityAlgorithms.HmacSha256);
 
         var claims = new List<Claim>
         {
@@ -146,36 +147,13 @@ public class AuthController : ControllerBase
         };
 
         var token = new JwtSecurityToken(
-            issuer: _config["Jwt:Issuer"],
-            audience: _config["Jwt:Audience"],
+            issuer: _jwt.Issuer,
+            audience: _jwt.Audience,
             claims: claims,
             notBefore: DateTime.UtcNow,
-            expires: DateTime.UtcNow.AddHours(8),
+            expires: DateTime.UtcNow.AddHours(_jwt.ExpireHours),
             signingCredentials: creds);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
-    }
-
-    private void SetAuthCookie(string token)
-    {
-        Response.Cookies.Append(CookieName, token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddHours(8),
-            Path = "/"
-        });
-    }
-
-    private void DeleteAuthCookie()
-    {
-        Response.Cookies.Delete(CookieName, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Strict,
-            Path = "/"
-        });
     }
 }

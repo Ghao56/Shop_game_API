@@ -1,11 +1,13 @@
-using System.Security.Claims;
 using GameShopApi.Data;
 using GameShopApi.Dtos;
+using GameShopApi.Extensions;
 using GameShopApi.Models;
+using GameShopApi.Options;
 using GameShopApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace GameShopApi.Controllers;
 
@@ -15,10 +17,12 @@ namespace GameShopApi.Controllers;
 public class ShopController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly GameOptions _game;
 
-    public ShopController(AppDbContext db)
+    public ShopController(AppDbContext db, IOptions<GameOptions> gameOptions)
     {
         _db = db;
+        _game = gameOptions.Value;
     }
 
     [HttpGet("items")]
@@ -60,12 +64,12 @@ public class ShopController : ControllerBase
             throw new ApiException(400, "ItemId không hợp lệ.");
         }
 
-        if (req.Quantity == null || req.Quantity < 1 || req.Quantity > 99)
+        if (req.Quantity == null || req.Quantity < 1 || req.Quantity > _game.MaxBuyQuantity)
         {
-            throw new ApiException(400, "Quantity phải từ 1 đến 99.");
+            throw new ApiException(400, $"Quantity phải từ 1 đến {_game.MaxBuyQuantity}.");
         }
 
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
         var itemId = req.ItemId.Value;
         var quantity = req.Quantity.Value;
 
@@ -116,7 +120,6 @@ public class ShopController : ControllerBase
         });
 
         await _db.SaveChangesAsync();
-        await tx.CommitAsync();
 
         var gold = await _db.Players.Where(p => p.PlayerId == playerId).Select(p => p.Gold).FirstAsync();
         var inventoryQuantity = await _db.Inventories
@@ -124,13 +127,15 @@ public class ShopController : ControllerBase
             .Select(i => i.Quantity)
             .FirstAsync();
 
+        await tx.CommitAsync();
+
         return Ok(new BuyResultDto(gold, inventoryQuantity));
     }
 
     [HttpGet("inventory")]
     public async Task<IActionResult> GetInventory()
     {
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
         var items = await (
                 from inv in _db.Inventories.AsNoTracking()
                 join item in _db.Items.AsNoTracking() on inv.ItemId equals item.ItemId
@@ -155,9 +160,11 @@ public class ShopController : ControllerBase
             throw new ApiException(400, "Quantity phải lớn hơn 0.");
         }
 
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
         var itemId = req.ItemId.Value;
         var quantity = req.Quantity.Value;
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
 
         var item = await _db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.ItemId == itemId);
         if (item == null)
@@ -165,10 +172,15 @@ public class ShopController : ControllerBase
             throw new ApiException(404, "Không tìm thấy vật phẩm.");
         }
 
-        var refundPerUnit = item.Price / 2;
-        var totalRefund = refundPerUnit * quantity;
+        var totalRefund = item.Price / 2 * quantity;
 
-        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Players
+            .Where(p => p.PlayerId == playerId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Gold, p => p.Gold + totalRefund));
+
+        await _db.Items
+            .Where(i => i.ItemId == itemId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.Stock, i => i.Stock + quantity));
 
         var inventoryUpdated = await _db.Inventories
             .Where(i => i.PlayerId == playerId && i.ItemId == itemId && i.Quantity >= quantity)
@@ -183,21 +195,13 @@ public class ShopController : ControllerBase
             .Where(i => i.PlayerId == playerId && i.ItemId == itemId && i.Quantity == 0)
             .ExecuteDeleteAsync();
 
-        await _db.Players
-            .Where(p => p.PlayerId == playerId)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Gold, p => p.Gold + totalRefund));
-
-        await _db.Items
-            .Where(i => i.ItemId == itemId)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.Stock, i => i.Stock + quantity));
-
-        await tx.CommitAsync();
-
         var gold = await _db.Players.Where(p => p.PlayerId == playerId).Select(p => p.Gold).FirstAsync();
         var remaining = await _db.Inventories
             .Where(i => i.PlayerId == playerId && i.ItemId == itemId)
             .Select(i => (int?)i.Quantity)
             .FirstOrDefaultAsync() ?? 0;
+
+        await tx.CommitAsync();
 
         return Ok(new SellResultDto(gold, remaining));
     }
@@ -205,7 +209,7 @@ public class ShopController : ControllerBase
     [HttpGet("purchases")]
     public async Task<IActionResult> GetPurchases()
     {
-        var playerId = GetPlayerId();
+        var playerId = User.GetPlayerId();
         var purchases = await (
                 from purchase in _db.Purchases.AsNoTracking()
                 join item in _db.Items.AsNoTracking() on purchase.ItemId equals item.ItemId
@@ -215,11 +219,5 @@ public class ShopController : ControllerBase
             .ToListAsync();
 
         return Ok(purchases);
-    }
-
-    private int GetPlayerId()
-    {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return int.TryParse(value, out var id) ? id : throw new ApiException(401, "Phiên đăng nhập không hợp lệ.");
     }
 }
